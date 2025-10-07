@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>AI Tools Data Viz</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    body { font-family: sans-serif; margin: 20px; }
+    svg { margin-bottom: 50px; }
+    .bar { fill: steelblue; }
+    .bubble { 
+      opacity: 0.7;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    .bubble:hover {
+      opacity: 1;
+      stroke: #333;
+      stroke-width: 2px;
+    }
+    .axis-label { font-size: 12px; }
+    .tooltip {
+      position: absolute;
+      text-align: left;
+      padding: 12px;
+      font: 13px sans-serif;
+      background: rgba(0, 0, 0, 0.85);
+      color: white;
+      border-radius: 6px;
+      pointer-events: none;
+      opacity: 0;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+      max-width: 250px;
+      z-index: 10;
+    }
+    .tooltip strong {
+      color: #ffd700;
+    }
+  </style>
+</head>
+<body>
+  <h1>AI Tools Visualization Dashboard</h1>
+
+  <h2>1. Top 10 AI Tools by Popularity Score</h2>
+  <svg id="barChart" width="800" height="400"></svg>
+
+  <h2>2. Number of AI Tools Released Per Year</h2>
+  <svg id="timelineChart" width="800" height="400"></svg>
+
+  <h2>3. Valuation vs. Popularity (Bubble Chart)</h2>
+  <svg id="bubbleChart" width="800" height="500"></svg>
+
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    const tooltip = d3.select("#tooltip");
+
+    d3.csv("AI_Tools_List.csv").then(function(data) {
+      // ============================
+      // 1. Convert number columns
+      // ============================
+      data.forEach(d => {
+        d['Popularity Score (1-10)'] = +d['Popularity Score (1-10)'];
+        d.Estimated_Valuation_Billion_USD = +d.Estimated_Valuation_Billion_USD;
+        d['Release Year'] = +d['Release Year'];
+      });
+  
+      console.log("Dataset preview:", data.slice(0,5));
+  
+      // ================================
+      // 2. HORIZONTAL BAR CHART - Top 10 Tools by Popularity
+      // ================================
+      // Sort and get top 10
+      const topTools = data
+        .sort((a, b) => b['Popularity Score (1-10)'] - a['Popularity Score (1-10)'])
+        .slice(0, 10);
+
+      const svg1 = d3.select("#barChart"),
+            margin1 = {top:20, right:30, bottom:50, left:150},
+            width1 = +svg1.attr("width") - margin1.left - margin1.right,
+            height1 = +svg1.attr("height") - margin1.top - margin1.bottom;
+  
+      const g1 = svg1.append("g").attr("transform", `translate(${margin1.left},${margin1.top})`);
+  
+      const x1 = d3.scaleLinear()
+                  .domain([0, d3.max(topTools, d => d['Popularity Score (1-10)'])])
+                  .nice()
+                  .range([0, width1]);
+  
+      const y1 = d3.scaleBand()
+                  .domain(topTools.map(d => d['AI Name']))
+                  .range([0, height1])
+                  .padding(0.2);
+  
+      g1.append("g")
+        .attr("transform", `translate(0,${height1})`)
+        .call(d3.axisBottom(x1));
+  
+      g1.append("g")
+        .call(d3.axisLeft(y1))
+        .selectAll("text")
+        .style("font-size", "12px");
+  
+      g1.selectAll(".bar")
+        .data(topTools)
+        .enter().append("rect")
+          .attr("class","bar")
+          .attr("x", 0)
+          .attr("y", d => y1(d['AI Name']))
+          .attr("width", d => x1(d['Popularity Score (1-10)']))
+          .attr("height", y1.bandwidth())
+          .on("mouseover", function(event, d) {
+            d3.select(this).style("fill", "#4a90e2");
+            tooltip.transition().duration(200).style("opacity", 1);
+            tooltip.html(`
+              <strong>${d['AI Name']}</strong><br>
+              <strong>Popularity:</strong> ${d['Popularity Score (1-10)']}/10<br>
+              <strong>Type:</strong> ${d['AI Type']}
+            `)
+            .style("left", `${event.pageX + 10}px`)
+            .style("top", `${event.pageY - 10}px`);
+          })
+          .on("mouseout", function() {
+            d3.select(this).style("fill", "steelblue");
+            tooltip.transition().duration(300).style("opacity", 0);
+          });
+
+      // Add value labels on bars
+      g1.selectAll(".label")
+        .data(topTools)
+        .enter().append("text")
+          .attr("class", "label")
+          .attr("x", d => x1(d['Popularity Score (1-10)']) + 5)
+          .attr("y", d => y1(d['AI Name']) + y1.bandwidth() / 2 + 4)
+          .style("font-size", "11px")
+          .style("fill", "#333")
+          .text(d => d['Popularity Score (1-10)']);
+  
+      // ==================================
+      // 3. TIMELINE - Tools Released Per Year
+      // ==================================
+      const svg2 = d3.select("#timelineChart"),
+            margin2 = {top:20, right:20, bottom:50, left:50},
+            width2 = +svg2.attr("width") - margin2.left - margin2.right,
+            height2 = +svg2.attr("height") - margin2.top - margin2.bottom;
+  
+      const g2 = svg2.append("g").attr("transform", `translate(${margin2.left},${margin2.top})`);
+  
+      const yearCounts = d3.rollup(data, v => v.length, d => d['Release Year']);
+      const yearData = Array.from(yearCounts, ([year,count]) => ({year:+year, count}));
+  
+      const x2 = d3.scaleLinear()
+                  .domain(d3.extent(yearData, d => d.year))
+                  .range([0, width2]);
+  
+      const y2 = d3.scaleLinear()
+                  .domain([0, d3.max(yearData, d => d.count)])
+                  .nice()
+                  .range([height2, 0]);
+  
+      g2.append("g")
+        .attr("transform", `translate(0,${height2})`)
+        .call(d3.axisBottom(x2).tickFormat(d3.format("d")));
+  
+      g2.append("g").call(d3.axisLeft(y2));
+  
+      const line = d3.line()
+        .x(d => x2(d.year))
+        .y(d => y2(d.count));
+  
+      g2.append("path")
+        .datum(yearData.sort((a,b) => a.year - b.year))
+        .attr("fill","none")
+        .attr("stroke","steelblue")
+        .attr("stroke-width",2)
+        .attr("d", line);
+  
+      g2.selectAll(".dot")
+        .data(yearData)
+        .enter().append("circle")
+          .attr("class","dot")
+          .attr("cx", d => x2(d.year))
+          .attr("cy", d => y2(d.count))
+          .attr("r",4)
+          .attr("fill","orange");
+  
+      // ==================================
+      // 4. BUBBLE CHART - Valuation vs Popularity
+      // ==================================
+      const svg3 = d3.select("#bubbleChart"),
+            margin3 = {top:20, right:20, bottom:60, left:70},
+            width3 = +svg3.attr("width") - margin3.left - margin3.right,
+            height3 = +svg3.attr("height") - margin3.top - margin3.bottom;
+  
+      const g3 = svg3.append("g").attr("transform", `translate(${margin3.left},${margin3.top})`);
+  
+      const x3 = d3.scaleLinear()
+                  .domain([0, d3.max(data, d => d['Popularity Score (1-10)'])])
+                  .range([0, width3]);
+  
+      const y3 = d3.scaleLinear()
+                  .domain([0, d3.max(data, d => d.Estimated_Valuation_Billion_USD)])
+                  .range([height3, 0]);
+  
+      const r3 = d3.scaleSqrt()
+                  .domain([0, d3.max(data, d => d.Estimated_Valuation_Billion_USD)])
+                  .range([5, 40]);
+  
+      const color = d3.scaleOrdinal(d3.schemeCategory10);
+  
+      g3.append("g")
+        .attr("transform", `translate(0,${height3})`)
+        .call(d3.axisBottom(x3));
+  
+      g3.append("g").call(d3.axisLeft(y3));
+
+      // Prepare data for force simulation
+      const nodes = data.map(d => ({
+        ...d,
+        x: x3(d['Popularity Score (1-10)']),
+        y: y3(d.Estimated_Valuation_Billion_USD),
+        r: r3(d.Estimated_Valuation_Billion_USD)
+      }));
+
+      // Create force simulation
+      const simulation = d3.forceSimulation(nodes)
+        .force("x", d3.forceX(d => x3(d['Popularity Score (1-10)'])).strength(0.5))
+        .force("y", d3.forceY(d => y3(d.Estimated_Valuation_Billion_USD)).strength(0.5))
+        .force("collide", d3.forceCollide(d => d.r + 2))
+        .stop();
+
+      // Run simulation
+      for (let i = 0; i < 200; i++) simulation.tick();
+  
+      const bubbles = g3.selectAll(".bubble")
+        .data(nodes)
+        .enter().append("circle")
+          .attr("class","bubble")
+          .attr("cx", d => d.x)
+          .attr("cy", d => d.y)
+          .attr("r", d => d.r)
+          .attr("fill", d => color(d['AI Type']))
+          .attr("opacity", 0.7)
+          .on("mouseover", function(event, d) {
+            // Bring this bubble to front
+            d3.select(this).raise();
+            
+            tooltip.transition().duration(200).style("opacity", 1);
+            tooltip.html(`
+              <strong>${d['AI Name']}</strong><br>
+              <strong>Type:</strong> ${d['AI Type']}<br>
+              <strong>Popularity:</strong> ${d['Popularity Score (1-10)']}/10<br>
+              <strong>Valuation:</strong> ${d.Estimated_Valuation_Billion_USD.toFixed(2)}B<br>
+              <strong>Released:</strong> ${d['Release Year']}
+            `)
+            .style("left", `${event.pageX + 10}px`)
+            .style("top", `${event.pageY - 10}px`);
+          })
+          .on("mouseout", () => {
+            tooltip.transition().duration(300).style("opacity", 0);
+          });
+  
+      // Axis labels
+      g3.append("text")
+        .attr("class","axis-label")
+        .attr("x", width3/2)
+        .attr("y", height3 + 40)
+        .style("text-anchor","middle")
+        .text("Popularity Score");
+  
+      g3.append("text")
+        .attr("class","axis-label")
+        .attr("x",-height3/2)
+        .attr("y",-50)
+        .attr("transform","rotate(-90)")
+        .style("text-anchor","middle")
+        .text("Valuation (Billion USD)");
+    });
+  </script>
+</body>
+</html>
